@@ -1,0 +1,173 @@
+################################################################################
+# Catena-X - Test Suite
+#
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are proprietary.
+# All rights reserved. No part of this work may be used, copied,
+# modified, or distributed without the prior written permission of
+# the copyright holder.
+#
+# SPDX-License-Identifier: LicenseRef-All-Rights-Reserved
+################################################################################
+## This code was partially generated using artificial intelligence (AI) (Tool: Claude Code, Model: Claude Opus 5.5).
+## It was reviewed and tested by a human committer.
+
+kind: test
+syntax: v1-alpha
+
+id: part-type-twin
+namespace: industry-core-part-type-tck-v2.1.1
+
+metadata:
+  name: "Part type twin: specificAssetIds, globalAssetId and the PartTypeInformation descriptor"
+  version: "1.0"
+  description: >
+    CX-0126: a data provider registers each part type as an AAS shell
+    descriptor in its Digital Twin Registry. Read through the provider's data
+    plane under a registry contract, the twin (env.shell_descriptor_id) carries
+    the mandatory specificAssetIds manufacturerId (a BPNL), manufacturerPartId
+    and digitalTwinType = PartType, a globalAssetId that is a Catena-X id
+    (urn:uuid), and a submodel descriptor for the PartTypeInformation aspect
+    whose SUBMODEL-3.0 endpoint names the asset and the DSP endpoint it is
+    negotiated at (subprotocol DSP, subprotocolBody "id=...;dspEndpoint=...").
+
+execution:
+  - id: pull_dtr
+    uses: connector/consumer/pull_data_filtered
+    name: Discover the Digital Twin Registry offer, negotiate, and obtain an EDR
+    with:
+      filters:
+        - operand_left: "'http://purl.org/dc/terms/type'.'@id'"
+          operator: "="
+          operand_right: "https://w3id.org/catenax/taxonomy#DigitalTwinRegistry"
+      expected_policies: "${{ env.usage_policy }}"
+    returns:
+      edr_token:
+        type: string
+        class: AuthToken
+      dataplane_url:
+        type: string
+        class: DataplaneUrl
+    validate:
+      - uses: validate/assert
+        name: "an EDR token is obtained for the DTR offer"
+        with: { input: edr_token, operator: not_null }
+
+  - id: encode_twin_id
+    uses: util/base64
+    name: base64url-encode the part type twin id for the shell-descriptors path
+    with:
+      input: "${{ env.shell_descriptor_id }}"
+      url_safe: true
+    returns:
+      value:
+        type: string
+
+  - id: fetch_twin
+    uses: connector/dataplane/http_request
+    name: Read the part type twin through the data plane, as the partner sees it
+    with:
+      method: GET
+      dataplane_url: "${{ execution.pull_dtr.dataplane_url }}"
+      path: "/shell-descriptors/${{ execution.encode_twin_id.value }}"
+      edr_token: "${{ execution.pull_dtr.edr_token }}"
+      headers:
+        Accept: application/json
+        Edc-Bpn: "${{ env.valid_bpn }}"
+    returns:
+      status_code:
+        type: integer
+        class: StatusCode
+      response_body:
+        type: object
+        class: ResponseBody
+
+    validate:
+      - uses: validate/assert
+        name: "the registry returns the twin (HTTP 200)"
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/field
+        name: "the twin is the part type under test"
+        with: { input: response_body, path: id, operator: equals, value: "${{ env.shell_descriptor_id }}" }
+      - uses: validate/field
+        name: "globalAssetId is a Catena-X id (urn:uuid)"
+        with:
+          input: response_body
+          path: globalAssetId
+          operator: matches_regex
+          value: "^urn:uuid:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      - uses: validate/schema
+        name: "the mandatory specificAssetIds: manufacturerId (BPNL), manufacturerPartId, digitalTwinType = PartType"
+        with:
+          input: response_body
+          schema:
+            type: object
+            required: [specificAssetIds]
+            properties:
+              specificAssetIds:
+                type: array
+                allOf:
+                  - contains:
+                      type: object
+                      required: [name, value]
+                      properties:
+                        name: { const: manufacturerId }
+                        value: { type: string, pattern: "^BPNL[0-9A-Z]{12}$" }
+                  - contains:
+                      type: object
+                      required: [name, value]
+                      properties:
+                        name: { const: manufacturerPartId }
+                        value: { type: string, minLength: 1 }
+                  - contains:
+                      type: object
+                      required: [name, value]
+                      properties:
+                        name: { const: digitalTwinType }
+                        value: { const: PartType }
+      - uses: validate/schema
+        name: "a PartTypeInformation submodel descriptor with a SUBMODEL-3.0 endpoint negotiated over DSP"
+        with:
+          input: response_body
+          schema:
+            type: object
+            required: [submodelDescriptors]
+            properties:
+              submodelDescriptors:
+                type: array
+                contains:
+                  type: object
+                  required: [id, semanticId, endpoints]
+                  properties:
+                    semanticId:
+                      type: object
+                      required: [keys]
+                      properties:
+                        keys:
+                          type: array
+                          contains:
+                            type: object
+                            required: [value]
+                            properties:
+                              value: { const: "${{ env.expected_part_type_information_semantic_id }}" }
+                    endpoints:
+                      type: array
+                      contains:
+                        type: object
+                        required: [interface, protocolInformation]
+                        properties:
+                          interface: { const: SUBMODEL-3.0 }
+                          protocolInformation:
+                            type: object
+                            required: [href, subprotocol, subprotocolBody]
+                            properties:
+                              href: { type: string, minLength: 1 }
+                              subprotocol: { const: DSP }
+                              subprotocolBody: { type: string, pattern: "(^|;)id=[^;]+" }
+                            allOf:
+                              - properties:
+                                  subprotocolBody: { type: string, pattern: "(^|;)dspEndpoint=[^;]+" }

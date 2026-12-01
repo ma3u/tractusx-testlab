@@ -1,0 +1,250 @@
+################################################################################
+# Catena-X - Test Suite
+#
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are proprietary.
+# All rights reserved. No part of this work may be used, copied,
+# modified, or distributed without the prior written permission of
+# the copyright holder.
+#
+# SPDX-License-Identifier: LicenseRef-All-Rights-Reserved
+################################################################################
+## This code was partially generated using artificial intelligence (AI) (Tool: Claude Code, Model: Claude Opus 5.5).
+## It was reviewed and tested by a human committer.
+
+kind: test
+syntax: v1-alpha
+
+id: part-type-information
+namespace: industry-core-part-type-tck-v2.1.1
+
+metadata:
+  name: "PartTypeInformation: offered over DSP as the twin says, and matching its aspect model"
+  version: "1.0"
+  description: >
+    CX-0126: the PartTypeInformation aspect of a part type is reachable the way
+    its twin describes it. The test reads the twin through the provider's data
+    plane, takes the asset id and the DSP endpoint from the PartTypeInformation
+    descriptor's subprotocolBody, negotiates that asset under an Industry Core
+    usage policy (FrameworkAgreement DataExchangeGovernance:1.0, UsagePurpose
+    cx.core.industrycore:1), fetches the descriptor's href with the token and
+    checks the payload: PartTypeInformation 1.0.0 (catenaXId, partTypeInformation
+    with manufacturerPartId and nameAtManufacturer), catenaXId equal to the
+    twin's globalAssetId, manufacturerPartId equal to the twin's
+    manufacturerPartId, and no bill-of-material or usage information, which
+    belong to SingleLevelBomAsPlanned and SingleLevelUsageAsPlanned.
+
+execution:
+  - id: pull_dtr
+    uses: connector/consumer/pull_data_filtered
+    name: Discover the Digital Twin Registry offer, negotiate, and obtain an EDR
+    with:
+      filters:
+        - operand_left: "'http://purl.org/dc/terms/type'.'@id'"
+          operator: "="
+          operand_right: "https://w3id.org/catenax/taxonomy#DigitalTwinRegistry"
+      expected_policies: "${{ env.usage_policy }}"
+    returns:
+      edr_token:
+        type: string
+        class: AuthToken
+      dataplane_url:
+        type: string
+        class: DataplaneUrl
+    validate:
+      - uses: validate/assert
+        name: "an EDR token is obtained for the DTR offer"
+        with: { input: edr_token, operator: not_null }
+
+  - id: encode_twin_id
+    uses: util/base64
+    name: base64url-encode the part type twin id for the shell-descriptors path
+    with:
+      input: "${{ env.shell_descriptor_id }}"
+      url_safe: true
+    returns:
+      value:
+        type: string
+
+  - id: fetch_twin
+    uses: connector/dataplane/http_request
+    name: Read the part type twin through the data plane, as the partner sees it
+    with:
+      method: GET
+      dataplane_url: "${{ execution.pull_dtr.dataplane_url }}"
+      path: "/shell-descriptors/${{ execution.encode_twin_id.value }}"
+      edr_token: "${{ execution.pull_dtr.edr_token }}"
+      headers:
+        Accept: application/json
+        Edc-Bpn: "${{ env.valid_bpn }}"
+    returns:
+      status_code:
+        type: integer
+        class: StatusCode
+      response_body:
+        type: object
+        class: ResponseBody
+    validate:
+      - uses: validate/assert
+        name: "the registry returns the twin (HTTP 200)"
+        with: { input: status_code, operator: equals, value: 200 }
+
+  - id: submodel_body
+    uses: util/json_path_extract
+    name: The subprotocolBody of the twin's PartTypeInformation endpoint
+    with:
+      input: "${{ execution.fetch_twin.response_body }}"
+      path: "submodelDescriptors[semanticId.keys.value='${{ env.expected_part_type_information_semantic_id }}'].endpoints[interface='SUBMODEL-3.0'].protocolInformation.subprotocolBody"
+    returns:
+      value:
+        type: string
+    validate:
+      - uses: validate/assert
+        name: "the twin has a SUBMODEL-3.0 endpoint for PartTypeInformation"
+        with: { input: value, operator: not_empty }
+
+  - id: submodel_href
+    uses: util/json_path_extract
+    name: The href of the twin's PartTypeInformation endpoint
+    with:
+      input: "${{ execution.fetch_twin.response_body }}"
+      path: "submodelDescriptors[semanticId.keys.value='${{ env.expected_part_type_information_semantic_id }}'].endpoints[interface='SUBMODEL-3.0'].protocolInformation.href"
+    returns:
+      value:
+        type: string
+    validate:
+      - uses: validate/assert
+        with: { input: value, operator: not_empty }
+
+  - id: submodel_asset_id
+    uses: util/parse_kv
+    name: The asset id in the subprotocolBody
+    with:
+      input: "${{ execution.submodel_body.value }}"
+      select: id
+    returns:
+      value:
+        type: string
+    validate:
+      - uses: validate/assert
+        with: { input: value, operator: not_empty }
+
+  - id: submodel_dsp_endpoint
+    uses: util/parse_kv
+    name: The DSP endpoint in the subprotocolBody
+    with:
+      input: "${{ execution.submodel_body.value }}"
+      select: dspEndpoint
+    returns:
+      value:
+        type: string
+    validate:
+      - uses: validate/assert
+        with: { input: value, operator: not_empty }
+
+  - id: twin_global_asset_id
+    uses: util/json_path_extract
+    name: The twin's globalAssetId
+    with:
+      input: "${{ execution.fetch_twin.response_body }}"
+      path: globalAssetId
+    returns:
+      value:
+        type: string
+
+  - id: twin_manufacturer_part_id
+    uses: util/json_path_extract
+    name: The twin's manufacturerPartId
+    with:
+      input: "${{ execution.fetch_twin.response_body }}"
+      path: "specificAssetIds[name=manufacturerPartId].value"
+    returns:
+      value:
+        type: string
+
+  - id: pull_submodel
+    uses: connector/consumer/pull_data_filtered
+    name: Negotiate the PartTypeInformation asset at the DSP endpoint the twin names
+    with:
+      counter_party_address: "${{ execution.submodel_dsp_endpoint.value }}"
+      filters:
+        - operand_left: "https://w3id.org/edc/v0.0.1/ns/id"
+          operator: "="
+          operand_right: "${{ execution.submodel_asset_id.value }}"
+      expected_policies:
+        - "${{ env.ic_usage_policy }}"
+        - "${{ env.industry_core_usage_policy }}"
+    returns:
+      edr_token:
+        type: string
+        class: AuthToken
+      asset_id:
+        type: string
+    validate:
+      - uses: validate/assert
+        name: "the asset the twin names is offered under an Industry Core usage policy"
+        with: { input: asset_id, operator: equals, value: "${{ execution.submodel_asset_id.value }}" }
+      - uses: validate/assert
+        name: "an EDR token is obtained for the PartTypeInformation"
+        with: { input: edr_token, operator: not_null }
+
+  - id: fetch_submodel
+    uses: connector/dataplane/http_request
+    name: Fetch the PartTypeInformation at the descriptor's href
+    with:
+      method: GET
+      dataplane_url: "${{ execution.submodel_href.value }}"
+      edr_token: "${{ execution.pull_submodel.edr_token }}"
+      headers:
+        Accept: application/json
+    returns:
+      status_code:
+        type: integer
+        class: StatusCode
+      response_body:
+        type: object
+        class: ResponseBody
+    validate:
+      - uses: validate/assert
+        name: "the PartTypeInformation is delivered (HTTP 200)"
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        name: "PartTypeInformation 1.0.0: catenaXId and partTypeInformation (manufacturerPartId, nameAtManufacturer)"
+        with:
+          input: response_body
+          schema:
+            type: object
+            required: [catenaXId, partTypeInformation]
+            properties:
+              catenaXId: { type: string, pattern: "^urn:uuid:" }
+              partTypeInformation:
+                type: object
+                required: [manufacturerPartId, nameAtManufacturer]
+                properties:
+                  manufacturerPartId: { type: string, minLength: 1 }
+                  nameAtManufacturer: { type: string, minLength: 1 }
+      - uses: validate/field
+        name: "catenaXId is the twin's globalAssetId"
+        with: { input: response_body, path: catenaXId, operator: equals, value: "${{ execution.twin_global_asset_id.value }}" }
+      - uses: validate/field
+        name: "manufacturerPartId is the twin's manufacturerPartId"
+        with:
+          input: response_body
+          path: partTypeInformation.manufacturerPartId
+          operator: equals
+          value: "${{ execution.twin_manufacturer_part_id.value }}"
+      - uses: validate/schema
+        name: "no bill-of-material or usage information in PartTypeInformation"
+        with:
+          input: response_body
+          schema:
+            not:
+              anyOf:
+                - required: [childItems]
+                - required: [parentItems]
+                - required: [childParts]
+                - required: [parentParts]

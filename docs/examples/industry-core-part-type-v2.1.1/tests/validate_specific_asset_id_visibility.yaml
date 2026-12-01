@@ -1,0 +1,154 @@
+################################################################################
+# Catena-X - Test Suite
+#
+# Copyright (c) 2026 Contributors to the Eclipse Foundation
+#
+# See the NOTICE file(s) distributed with this work for additional
+# information regarding copyright ownership.
+#
+# This program and the accompanying materials are proprietary.
+# All rights reserved. No part of this work may be used, copied,
+# modified, or distributed without the prior written permission of
+# the copyright holder.
+#
+# SPDX-License-Identifier: LicenseRef-All-Rights-Reserved
+################################################################################
+## This code was partially generated using artificial intelligence (AI) (Tool: Claude Code, Model: Claude Opus 5.5).
+## It was reviewed and tested by a human committer.
+
+kind: test
+syntax: v1-alpha
+
+id: specific-asset-id-visibility
+namespace: industry-core-part-type-tck-v2.1.1
+
+metadata:
+  name: "specificAssetIds visibility (TC-17): a partner sees only what is released to it"
+  version: "1.0"
+  description: >
+    CX-0126 (TC-17): the provider's registry restricts every specificAssetId to
+    the partners in its externalSubjectId. Read through the provider's data
+    plane as env.valid_bpn, every specificAssetId of the part type twin is
+    either public (PUBLIC_READABLE) or released to env.valid_bpn, none released
+    to another partner shows up; and the partner finds the twin by the
+    manufacturerPartId released to it. The check from the side of a partner
+    without a release (env.unauthorized_bpn) needs a second engine connector
+    and is not part of this test.
+
+execution:
+  - id: pull_dtr
+    uses: connector/consumer/pull_data_filtered
+    name: Discover the Digital Twin Registry offer, negotiate, and obtain an EDR
+    with:
+      filters:
+        - operand_left: "'http://purl.org/dc/terms/type'.'@id'"
+          operator: "="
+          operand_right: "https://w3id.org/catenax/taxonomy#DigitalTwinRegistry"
+      expected_policies: "${{ env.usage_policy }}"
+    returns:
+      edr_token:
+        type: string
+        class: AuthToken
+      dataplane_url:
+        type: string
+        class: DataplaneUrl
+    validate:
+      - uses: validate/assert
+        name: "an EDR token is obtained for the DTR offer"
+        with: { input: edr_token, operator: not_null }
+
+  - id: encode_twin_id
+    uses: util/base64
+    name: base64url-encode the part type twin id for the shell-descriptors path
+    with:
+      input: "${{ env.shell_descriptor_id }}"
+      url_safe: true
+    returns:
+      value:
+        type: string
+
+  - id: fetch_twin
+    uses: connector/dataplane/http_request
+    name: Read the part type twin through the data plane, as the partner sees it
+    with:
+      method: GET
+      dataplane_url: "${{ execution.pull_dtr.dataplane_url }}"
+      path: "/shell-descriptors/${{ execution.encode_twin_id.value }}"
+      edr_token: "${{ execution.pull_dtr.edr_token }}"
+      headers:
+        Accept: application/json
+        Edc-Bpn: "${{ env.valid_bpn }}"
+    returns:
+      status_code:
+        type: integer
+        class: StatusCode
+      response_body:
+        type: object
+        class: ResponseBody
+    validate:
+      - uses: validate/assert
+        name: "the registry returns the twin (HTTP 200)"
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/schema
+        name: "TC-17: every visible specificAssetId is public or released to the partner"
+        with:
+          input: response_body
+          schema:
+            type: object
+            required: [specificAssetIds]
+            properties:
+              specificAssetIds:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  properties:
+                    externalSubjectId:
+                      type: object
+                      properties:
+                        keys:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              value: { enum: [PUBLIC_READABLE, "${{ env.valid_bpn }}"] }
+
+  - id: released_part_id
+    uses: util/json_path_extract
+    name: The manufacturerPartId released to the partner
+    with:
+      input: "${{ execution.fetch_twin.response_body }}"
+      path: "specificAssetIds[name=manufacturerPartId].value"
+    returns:
+      value:
+        type: string
+    validate:
+      - uses: validate/assert
+        name: "TC-17: the partner sees the twin's manufacturerPartId"
+        with: { input: value, operator: not_empty }
+
+  - id: lookup_by_released_id
+    uses: digital-twin-registry/consumer/dataplane/lookup_shell
+    name: "TC-17: find the twin by the manufacturerPartId released to the partner"
+    with:
+      dataplane_url: "${{ execution.pull_dtr.dataplane_url }}"
+      edr_token: "${{ execution.pull_dtr.edr_token }}"
+      specific_asset_ids:
+        - name: manufacturerPartId
+          value: "${{ execution.released_part_id.value }}"
+      headers:
+        Accept: application/json
+        Edc-Bpn: "${{ env.valid_bpn }}"
+    returns:
+      status_code:
+        type: integer
+        class: StatusCode
+      shell_ids:
+        type: array
+        class: ShellIds
+    validate:
+      - uses: validate/assert
+        with: { input: status_code, operator: equals, value: 200 }
+      - uses: validate/assert
+        name: "TC-17: the lookup by the released id finds the part type twin"
+        with: { input: shell_ids, operator: contains, value: "${{ env.shell_descriptor_id }}" }
