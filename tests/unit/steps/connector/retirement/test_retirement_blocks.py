@@ -214,3 +214,53 @@ def test_block_contract_rejects_missing_ids_and_other_dataspace_versions(step, f
         step.params_model.model_validate({field: ""})
     with pytest.raises(ValidationError):
         step.params_model.model_validate({})
+
+
+@pytest.fixture()
+def neptune_transport(transport):
+    """The same transport, bound to an EDC 1.0 engine connector (dialect neptune, Management API v4)."""
+    ctx, requests, replies = transport
+    provider = ServiceFactory.get_connector_provider_service(
+        dataspace_version="neptune",
+        base_url="https://engine",
+        dma_path="/management",
+        headers={"X-Api-Key": "secret"},
+    )
+    provider.dma_adapter.session.send = ctx.dataspace.engine_provider.return_value.dma_adapter.session.send
+    ctx.dataspace.engine_provider.return_value = provider
+    return ctx, requests, replies
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [204, 409])
+async def test_v4_retirement_uses_the_native_retire_endpoint(neptune_transport, status):
+    ctx, requests, replies = neptune_transport
+    replies.append((status, None))
+    output = await invoke(
+        RetireContractAgreementStep(), ctx, agreement_id="agreement/a", reason="Test ended"
+    )
+    assert output.value["status_code"] == status
+    assert requests[0].method == "POST"
+    assert requests[0].url == "https://engine/management/v4/contractagreements/agreement%2Fa/retire"
+    assert json.loads(requests[0].body) == {
+        "@context": ["https://w3id.org/edc/connector/management/v2"],
+        "@type": "RetireAgreement",
+        "reason": "Test ended",
+    }
+
+
+@pytest.mark.asyncio
+async def test_v4_asset_query_uses_a_typed_query_spec(neptune_transport):
+    ctx, requests, replies = neptune_transport
+    replies.extend([(200, [{"@id": "agreement-a", "assetId": ASSET}]), (204, None)])
+    output = await invoke(RetireAssetAgreementsStep(), ctx, asset_id=ASSET)
+    assert output.value["agreement_ids"] == ["agreement-a"]
+    assert output.value["status_code"] == 204
+    assert requests[0].url == "https://engine/management/v4/contractagreements/request"
+    spec = json.loads(requests[0].body)
+    assert spec["@context"] == ["https://w3id.org/edc/connector/management/v2"]
+    assert spec["@type"] == "QuerySpec"
+    assert spec["filterExpression"] == [
+        {"@type": "Criterion", "operandLeft": "assetId", "operator": "=", "operandRight": ASSET}
+    ]
+    assert requests[1].url == "https://engine/management/v4/contractagreements/agreement-a/retire"

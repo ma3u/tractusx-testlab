@@ -67,7 +67,10 @@ setup:
         type: string
 
   # Everything below is registered on the engine's connector over its
-  # management API. The `connector/provider/*` steps address the system under
+  # management API (`env.engine_management_api`: v3 on a Saturn connector, v4 on
+  # an EDC 1.0 one). The bodies suit both: the policy carries its own `@id` and
+  # no empty prohibition or obligation list, which the Catena-X policy schema of
+  # EDC 1.0 rejects. The `connector/provider/*` steps address the system under
   # test, and this offer belongs to the test suite. The bodies are the ones
   # those steps send to a Saturn connector. The asset is the exception:
   # `connector/provider/create_mock_asset` always offers on the engine's own
@@ -81,7 +84,7 @@ setup:
     name: Allow one business partner to see this run's offer
     with:
       method: POST
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/policydefinitions"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/policydefinitions"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
         Content-Type: application/json
@@ -94,6 +97,7 @@ setup:
         "@id": "${{ execution.resource_prefix }}testlab-e2e-callback-access-${{ env.engine_bpnl }}-${{ execution.id }}"
         policy:
           "@type": Set
+          "@id": "${{ execution.resource_prefix }}testlab-e2e-callback-access-${{ env.engine_bpnl }}-${{ execution.id }}"
           permission:
             - action: access
               constraint:
@@ -101,8 +105,6 @@ setup:
                   operator: isAnyOf
                   rightOperand:
                     - "${{ env.engine_bpnl }}"
-          prohibition: []
-          obligation: []
     returns:
       response_body:
         type: object
@@ -131,7 +133,7 @@ setup:
     name: Register the usage policy the offer is made under
     with:
       method: POST
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/policydefinitions"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/policydefinitions"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
         Content-Type: application/json
@@ -144,6 +146,7 @@ setup:
         "@id": "${{ execution.resource_prefix }}testlab-e2e-callback-usage-${{ env.engine_bpnl }}-${{ execution.id }}"
         policy:
           "@type": Set
+          "@id": "${{ execution.resource_prefix }}testlab-e2e-callback-usage-${{ env.engine_bpnl }}-${{ execution.id }}"
           permission:
             - action: use
               constraint:
@@ -158,8 +161,6 @@ setup:
                       operator: isAnyOf
                       rightOperand:
                         - "cx.core.digitalTwinRegistry:1"
-          prohibition: []
-          obligation: []
     returns:
       response_body:
         type: object
@@ -207,7 +208,7 @@ setup:
     name: Publish the asset behind the one-partner access policy
     with:
       method: POST
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/contractdefinitions"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/contractdefinitions"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
         Content-Type: application/json
@@ -332,7 +333,7 @@ teardown:
     name: Remove this run's contract definition
     with:
       method: DELETE
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/contractdefinitions/${{ setup.contract_definition_id.value }}"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/contractdefinitions/${{ setup.contract_definition_id.value }}"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
 
@@ -377,7 +378,7 @@ teardown:
     name: Remove this run's asset
     with:
       method: DELETE
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/assets/${{ setup.create_asset.asset_id }}"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/assets/${{ setup.create_asset.asset_id }}"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
 
@@ -386,7 +387,7 @@ teardown:
     name: Remove this run's usage policy
     with:
       method: DELETE
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/policydefinitions/${{ setup.usage_policy_id.value }}"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/policydefinitions/${{ setup.usage_policy_id.value }}"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"
 
@@ -395,6 +396,6 @@ teardown:
     name: Remove this run's access policy
     with:
       method: DELETE
-      url: "${{ infrastructure.engine.connector.management_url }}/v3/policydefinitions/${{ setup.access_policy_id.value }}"
+      url: "${{ infrastructure.engine.connector.management_url }}/${{ env.engine_management_api }}/policydefinitions/${{ setup.access_policy_id.value }}"
       headers:
         x-api-key: "${{ infrastructure.engine.connector.api_key }}"

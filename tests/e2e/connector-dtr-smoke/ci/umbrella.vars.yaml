@@ -117,3 +117,4 @@ variables:
   # is host + prefix (`http://provider-dtr.local/semantics/registry`) — the bare
   # host answers 404. Both halves are subchart defaults rather than values this
   # profile pins, which is why they are discovered instead of committed here.
+  engine_management_api: "v3"

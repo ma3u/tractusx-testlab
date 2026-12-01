@@ -116,6 +116,21 @@ env:
     # A stand-in system under test that calls back on request, after a delay
     # (ci/stub_caller.py). external_callback.yaml hands it the mock's address
     # and blocks; the workflow deploys it in the cluster behind an ingress.
+    - id: engine_management_api
+      uses: variable/type/string
+      name: Management API version of the engine connector
+      description: >
+        Version segment of the engine connector's Management API that
+        dataplane_callback.yaml calls directly: v3 on a Saturn connector, v4 on
+        an EDC 1.0 one. Supplied by the run config or via
+        `--var engine_management_api=...`.
+      with:
+        source: input
+        scope: engine
+      returns:
+        value:
+          type: string
+
     - id: stub_caller_url
       uses: variable/type/string
       name: Stub caller root

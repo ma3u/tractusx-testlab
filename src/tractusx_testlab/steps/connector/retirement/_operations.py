@@ -27,9 +27,18 @@
 SDK 0.8.2's agreement controller leaves query paths unversioned and inserts a
 second slash in retirement paths. Use its adapter and models with explicit v3
 paths until those convenience methods are corrected upstream.
+
+An EDC 1.0 engine connector (dialect ``neptune``, Management API v4) retires
+natively: ``POST /v4/contractagreements/{id}/retire`` with a ``RetireAgreement``
+body, 204 on success and 409 when the agreement is retired already, the same
+answers as the Tractus-X v3 retirement API.
 """
 
 from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from urllib.parse import quote
 
 from typing import TYPE_CHECKING, cast
 
@@ -51,6 +60,8 @@ if TYPE_CHECKING:
     from tractusx_testlab.player.execution.context import StepContext
 
 _AGREEMENTS = "/v3/contractagreements"
+_AGREEMENTS_V4 = "/v4/contractagreements"
+_MANAGEMENT_CONTEXT_V4 = "https://w3id.org/edc/connector/management/v2"
 # The SDK query spec sorts by "createdAt" unless told otherwise. A contract
 # agreement has no such property: the SQL store cannot translate it and the
 # connector answers 500 with a servlet error page instead of the page asked
@@ -79,17 +90,32 @@ class RetirementResult(StepPayload):
     )
 
 
-def agreement_controller(context: StepContext) -> ContractAgreementController:
+@dataclass(frozen=True)
+class AgreementApi:
+    """The engine connector's agreement API: the SDK controller and the API it speaks."""
+
+    controller: ContractAgreementController
+    v4: bool = False
+
+    @property
+    def adapter(self):
+        return self.controller.adapter
+
+
+def agreement_controller(context: StepContext) -> AgreementApi:
     """Always use the engine connector; retirement must never reach the SUT."""
     provider = cast(BaseConnectorProviderService, context.dataspace.engine_provider())
     # SDK provider services expose the authenticated adapter, but only consumer
     # services expose contract_agreements. Bind the SDK controller to the engine
     # provider's adapter so retirement never uses a SUT or consumer binding.
-    return ContractAgreementController(provider.dma_adapter)
+    return AgreementApi(
+        ContractAgreementController(provider.dma_adapter),
+        v4=getattr(provider, "dataspace_version", None) == "neptune",
+    )
 
 
 def call(
-    controller: ContractAgreementController, path: str, body: str
+    controller: AgreementApi, path: str, body: str
 ) -> tuple[HttpRequest, HttpResponse | None, str]:
     """Preserve refused calls and transport errors for soft author validations."""
     request = HttpRequest(
@@ -109,10 +135,17 @@ def call(
 
 
 def retire(
-    controller: ContractAgreementController, agreement_id: str, reason: str
+    controller: AgreementApi, agreement_id: str, reason: str
 ) -> tuple[RetirementResult, HttpRequest, HttpResponse | None]:
-    model = ContractAgreementRetirementModel(agreement_id=agreement_id, reason=reason)
-    request, response, error = call(controller, _AGREEMENTS + "/retirements", model.to_data())
+    if controller.v4:
+        body = json.dumps(
+            {"@context": [_MANAGEMENT_CONTEXT_V4], "@type": "RetireAgreement", "reason": reason}
+        )
+        path = f"{_AGREEMENTS_V4}/{quote(agreement_id, safe='')}/retire"
+        request, response, error = call(controller, path, body)
+    else:
+        model = ContractAgreementRetirementModel(agreement_id=agreement_id, reason=reason)
+        request, response, error = call(controller, _AGREEMENTS + "/retirements", model.to_data())
     result = RetirementResult(
         agreement_id=agreement_id,
         status_code=response.status_code if response is not None else 0,
@@ -121,23 +154,45 @@ def retire(
     return result, request, response
 
 
+def _query_spec(controller: AgreementApi, asset_id: str, offset: int) -> str:
+    if controller.v4:
+        return json.dumps(
+            {
+                "@context": [_MANAGEMENT_CONTEXT_V4],
+                "@type": "QuerySpec",
+                "offset": offset,
+                "limit": _PAGE_SIZE,
+                "sortField": _SORT_FIELD,
+                "sortOrder": _SORT_ORDER,
+                "filterExpression": [
+                    {
+                        "@type": "Criterion",
+                        "operandLeft": "assetId",
+                        "operator": "=",
+                        "operandRight": asset_id,
+                    }
+                ],
+            }
+        )
+    return ModelFactory.get_queryspec_model(
+        dataspace_version="saturn",
+        offset=offset,
+        limit=_PAGE_SIZE,
+        sort_field=_SORT_FIELD,
+        sort_order=_SORT_ORDER,
+        filter_expression=[{"operandLeft": "assetId", "operator": "=", "operandRight": asset_id}],
+    ).to_data()
+
+
 def query_agreements(
-    controller: ContractAgreementController, asset_id: str
+    controller: AgreementApi, asset_id: str
 ) -> tuple[list[str], HttpRequest, HttpResponse | None, str]:
     """Collect every matching ID before mutations; reject partial inventories."""
     ids: list[str] = []
+    agreements = _AGREEMENTS_V4 if controller.v4 else _AGREEMENTS
     for page_number in range(_MAX_PAGES):
-        spec = ModelFactory.get_queryspec_model(
-            dataspace_version="saturn",
-            offset=page_number * _PAGE_SIZE,
-            limit=_PAGE_SIZE,
-            sort_field=_SORT_FIELD,
-            sort_order=_SORT_ORDER,
-            filter_expression=[
-                {"operandLeft": "assetId", "operator": "=", "operandRight": asset_id}
-            ],
-        )
-        request, response, error = call(controller, _AGREEMENTS + "/request", spec.to_data())
+        spec = _query_spec(controller, asset_id, page_number * _PAGE_SIZE)
+        request, response, error = call(controller, agreements + "/request", spec)
         if response is None or response.status_code != 200:
             return [], request, response, error or "Agreement query was refused"
         page = response.body
