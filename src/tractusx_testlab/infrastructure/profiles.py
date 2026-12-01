@@ -87,6 +87,7 @@ from tractusx_testlab.infrastructure.mapping import (
 )
 from tractusx_testlab.infrastructure.standards import (
     KNOWN_RELEASES,
+    binding_agrees,
     default_standard,
     is_known_release,
     release_or_default,
@@ -269,10 +270,9 @@ class InfrastructureManager:
         dialect the SDK builds without anyone repeating it in a config file.
 
         A binding that states one of the three keeps it: an operator who knows
-        their connector speaks a different release has said so deliberately.
-        When it contradicts something the TCK actually stated, that is a run
-        which cannot prove what it claims, and it is refused with both values
-        named.
+        their connector speaks a different release (or a dialect of it, like
+        ``neptune`` for ``saturn``) has said so deliberately. When it contradicts
+        what the TCK stated, the run cannot prove what it claims: refused, both values named.
         """
         resolved = self.active if infrastructure is None else infrastructure
         release = release_or_default(release)
@@ -316,7 +316,7 @@ class InfrastructureManager:
                 if not bound:
                     if certified or fallback:
                         fills[context_key(side, capability, field)] = certified or fallback
-                elif certified and bound != certified:
+                elif certified and not binding_agrees(field, bound, certified):
                     conflicts.append((side, capability, field, bound, certified))
 
         if conflicts:

@@ -25,12 +25,17 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tractusx_testlab.infrastructure.standards import (
+    CONNECTOR_DIALECTS,
     KNOWN_RELEASES,
     aas_api_path,
+    binding_agrees,
     connector_dialect,
     default_standard,
     is_known_release,
+    release_of,
     release_or_default,
 )
 from tractusx_testlab.models.domain.infrastructure import ConnectorBinding, DtrBinding
@@ -78,6 +83,24 @@ class TestServiceWiring:
     def test_the_connector_dialect_is_the_release(self) -> None:
         assert connector_dialect("jupiter") == "jupiter"
 
+    def test_an_edc_1_0_connector_is_built_in_the_neptune_dialect(self) -> None:
+        assert connector_dialect("neptune") == "neptune"
+
+    def test_the_neptune_dialect_speaks_the_saturn_release(self) -> None:
+        assert CONNECTOR_DIALECTS == {"neptune": "saturn"}
+        assert release_of("neptune") == "saturn"
+        assert release_of("jupiter") == "jupiter"
+        assert release_of("") == defaults.DATASPACE_VERSION
+
+    def test_a_dialect_is_not_a_release_a_tck_targets(self) -> None:
+        assert not is_known_release("neptune")
+
+    def test_a_bound_dialect_agrees_with_its_release_only(self) -> None:
+        assert binding_agrees("version", "neptune", "saturn")
+        assert not binding_agrees("version", "neptune", "jupiter")
+        assert binding_agrees("version", "saturn", "saturn")
+        assert not binding_agrees("standard", "neptune", "saturn")
+
     def test_a_registry_answers_on_the_releases_aas_path(self) -> None:
         assert aas_api_path("saturn") == defaults.AAS_API_PATH
 
@@ -96,6 +119,26 @@ class TestSeededServices:
         )
         assert definition.params is not None
         assert definition.params["version"] == "jupiter"
+
+    def test_a_neptune_connector_is_built_by_the_neptune_sdk_service(self) -> None:
+        # The neptune dialect ships with the SDK release after 0.8.x
+        neptune = pytest.importorskip("tractusx_sdk.dataspace.services.connector.neptune")
+
+        from tractusx_testlab.services._sdk_services import _create_connector_service
+
+        definition = _connector_definition(
+            "c",
+            ServiceType.CONNECTOR_CONSUMER,
+            ConnectorBinding(
+                management_url="https://c/management", api_key="key", version="neptune"
+            ),
+        )
+        assert definition.params is not None
+        assert definition.params["version"] == "neptune"
+
+        service = _create_connector_service(definition)
+        assert isinstance(service, neptune.ConnectorConsumerService)
+        assert service.edrs.endpoint_url == "/v4/edrs"
 
     def test_a_connector_with_no_release_is_built_for_the_default(self) -> None:
         definition = _connector_definition(

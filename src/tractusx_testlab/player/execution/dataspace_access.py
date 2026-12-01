@@ -37,6 +37,7 @@ is also what makes each readable on its own.
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, cast
 
 from tractusx_testlab.contracts import (
@@ -113,9 +114,16 @@ class DataspaceAccess:
                 NotificationConsumerService,
             )
 
+            # SDK 0.9 dropped the ``verbose`` flag (logging goes through the
+            # module loggers); it is only passed to the SDK releases that take it.
+            quiet = (
+                {"verbose": False}
+                if "verbose" in inspect.signature(NotificationConsumerService).parameters
+                else {}
+            )
             self._notifications = NotificationConsumerService(
                 connector_consumer=self._first_of(ServiceType.CONNECTOR_CONSUMER),
-                verbose=False,
+                **quiet,
             )
         return self._notifications
 

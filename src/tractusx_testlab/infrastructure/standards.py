@@ -33,7 +33,9 @@ Two axes, deliberately kept apart:
 
 - **Ecosystem release** (``saturn``, ``jupiter``) — the dataspace generation.
   It comes from the TCK's ``dataspace.version`` and it is what picks the SDK
-  dialect. This is the axis that decides behaviour.
+  dialect. This is the axis that decides behaviour. A connector binding may
+  name a connector dialect of that release instead (``neptune``: an EDC 1.0
+  connector speaking ``saturn``), see :data:`CONNECTOR_DIALECTS`.
 - **Standard** (``CX-0018`` at version ``2.1.3``) — what the capability
   certifies against. It comes from the TCK's ``infrastructure.<side>.<cap>.standard``
   block, is carried through to the bindings, and is reported rather than
@@ -48,6 +50,16 @@ from tractusx_testlab.syntax import defaults
 #: authority — it refuses an unsupported one when the service is built — but
 #: knowing them here lets a typo be caught while the bindings are resolved.
 KNOWN_RELEASES: tuple[str, ...] = ("saturn", "jupiter")
+
+#: Connector dialects a connector binding may name besides its release, mapped
+#: to the release they speak. ``neptune`` is a connector built on Eclipse EDC 1.0:
+#: it speaks the ``saturn`` release on the wire (DSP 2025-1, Catena-X 2025-9
+#: policies) but is driven through the Management API ``/v4``, so it needs its
+#: own SDK dialect. A TCK keeps certifying against ``saturn``; the operator
+#: names ``neptune`` on the binding of the connector that runs EDC 1.0.
+CONNECTOR_DIALECTS: dict[str, str] = {
+    "neptune": "saturn",
+}
 
 #: The standard each capability implements when the TCK names none (ADR-0019 §1).
 #: A capability with no standard assigned to it is left out rather than given
@@ -71,6 +83,21 @@ def release_or_default(version: str) -> str:
     return (version or "").strip() or defaults.DATASPACE_VERSION
 
 
+def release_of(version: str) -> str:
+    """Return the ecosystem release a binding version speaks (a dialect maps to its release)."""
+    release = release_or_default(version)
+    return CONNECTOR_DIALECTS.get(release, release)
+
+
+def binding_agrees(field: str, bound: str, certified: str) -> bool:
+    """Whether a value a binding states agrees with the one the TCK certifies against.
+
+    A bound ``version`` agrees with the release it speaks, so a ``neptune``
+    connector runs a ``saturn`` TCK; every other field has to match exactly.
+    """
+    return (release_of(bound) if field == "version" else bound) == certified
+
+
 def is_known_release(version: str) -> bool:
     """Whether *version* names an ecosystem release the engine can wire."""
     return release_or_default(version) in KNOWN_RELEASES
@@ -82,7 +109,10 @@ def default_standard(capability: str) -> str:
 
 
 def connector_dialect(version: str) -> str:
-    """Return the ``dataspace_version`` the SDK builds a connector service for."""
+    """Return the ``dataspace_version`` the SDK builds a connector service for.
+
+    A release builds its own dialect; a connector dialect (``neptune``) is passed on as it is.
+    """
     return release_or_default(version)
 
 

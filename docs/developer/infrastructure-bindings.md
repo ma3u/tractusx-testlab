@@ -107,6 +107,22 @@ is kept. Stating one that *contradicts* what the TCK certifies — a Jupiter
 connector under a Saturn TCK — raises `StandardConflictError` before the first
 step, because such a run cannot prove what it claims.
 
+A connector built on Eclipse EDC 1.0 is the one exception to "same release,
+same dialect": it speaks the `saturn` release on the wire (DSP 2025-1, Catena-X
+2025-9 policies) but is driven through the Management API `/v4`, which needs
+the SDK's `neptune` dialect. Bind it as `version: neptune` (or
+`TESTLAB_<SIDE>_CONNECTOR_VERSION=neptune`): `neptune` agrees with a `saturn`
+TCK, so the existing Saturn tests run against it unchanged, and it still
+conflicts with a `jupiter` one.
+
+```yaml
+infrastructure:
+  sut:
+    connector:
+      management_url: https://sut.example.com/management
+      version: neptune        # Eclipse EDC 1.0, Management API v4
+```
+
 What each release means concretely lives in one table,
 [`infrastructure/standards.py`](../../src/tractusx_testlab/infrastructure/standards.py):
 the connector dialect the SDK builds, and the AAS API path a registry answers

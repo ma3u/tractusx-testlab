@@ -89,7 +89,9 @@ class CapabilityBinding(BaseModel):
         description=(
             "Ecosystem release this deployment speaks — 'saturn' or 'jupiter'. It "
             "decides which SDK dialect is built against it. Inherited from the TCK's "
-            "'dataspace.version' when left empty, which is the normal case."
+            "'dataspace.version' when left empty, which is the normal case. A "
+            "connector built on Eclipse EDC 1.0 (Management API v4) is bound as "
+            "'neptune', which speaks the 'saturn' release."
         ),
     )
     standard: str = Field(

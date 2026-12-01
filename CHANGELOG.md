@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A connector built on Eclipse EDC 1.0 (Management API `/v4`) can be bound as
+  `version: neptune` (`TESTLAB_<SIDE>_CONNECTOR_VERSION=neptune`), which builds
+  the SDK's `neptune` connector services. `neptune` speaks the `saturn`
+  release, so it agrees with a `saturn` TCK instead of raising
+  `StandardConflictError`; it still conflicts with a `jupiter` one. Needs a
+  tractusx-sdk release that ships the `neptune` dialect.
+
+### Fixed
+
+- The notification service is built without the `verbose` flag when the SDK no
+  longer takes it (tractusx-sdk 0.9 removed it), instead of failing with
+  `TypeError`.
+
 ## [1.0.0a25] - 2026-11-27
 
 ### Fixed

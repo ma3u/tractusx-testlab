@@ -283,6 +283,27 @@ class TestAlign:
         message = str(error.value)
         assert "jupiter" in message and "saturn" in message
 
+    def test_an_edc_1_0_connector_runs_a_saturn_tck(self) -> None:
+        """``neptune`` is the EDC 1.0 dialect of ``saturn``: it agrees with a saturn TCK."""
+        deployment = Infrastructure(
+            sut=SutBindings(
+                connector=SutConnectorBinding(dsp_url="https://sut/api/v1/dsp", version="neptune"),
+            ),
+        )
+        aligned = InfrastructureManager(deployment).align(_requires(connector=True), "saturn")
+        assert aligned.sut.connector.version == "neptune"
+
+    def test_an_edc_1_0_connector_does_not_run_a_jupiter_tck(self) -> None:
+        deployment = Infrastructure(
+            sut=SutBindings(
+                connector=SutConnectorBinding(dsp_url="https://sut/api/v1/dsp", version="neptune"),
+            ),
+        )
+        with pytest.raises(StandardConflictError) as error:
+            InfrastructureManager(deployment).align(_requires(connector=True), "jupiter")
+        message = str(error.value)
+        assert "neptune" in message and "jupiter" in message
+
     def test_a_release_the_tck_never_stated_is_not_held_against_a_binding(self) -> None:
         deployment = Infrastructure(
             sut=SutBindings(
